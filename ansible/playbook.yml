@@ -1,0 +1,43 @@
+- name: Configure server and deploy urlshort
+  hosts: web
+  become: true
+  vars:
+    app_dir: /opt/urlshort
+    app_image: "{{ lookup('env', 'APP_IMAGE') | default('urlshort:local', true) }}"
+  tasks:
+    - name: Install Docker and compose plugin
+      apt:
+        name: [docker.io, docker-compose-v2]
+        state: present
+        update_cache: true
+
+    - name: Enable Docker
+      service: { name: docker, state: started, enabled: true }
+
+    - name: Add ubuntu user to docker group
+      user: { name: ubuntu, groups: docker, append: true }
+
+    - name: Create app directory
+      file: { path: "{{ app_dir }}/monitoring/grafana", state: directory }
+
+    - name: Copy compose and monitoring configs
+      copy:
+        src: "{{ item.src }}"
+        dest: "{{ app_dir }}/{{ item.dest }}"
+      loop:
+        - { src: ../docker-compose.yml, dest: docker-compose.yml }
+        - { src: ../monitoring/prometheus.yml, dest: monitoring/prometheus.yml }
+        - { src: ../monitoring/grafana/datasource.yml, dest: monitoring/grafana/datasource.yml }
+
+    - name: Write .env with image name
+      copy:
+        dest: "{{ app_dir }}/.env"
+        content: "APP_IMAGE={{ app_image }}\n"
+
+    - name: Pull images
+      command: docker compose pull app prometheus grafana db
+      args: { chdir: "{{ app_dir }}" }
+
+    - name: Start stack
+      command: docker compose up -d
+      args: { chdir: "{{ app_dir }}" }

@@ -1,0 +1,29 @@
+services:
+  app:
+    build: .
+    image: ${APP_IMAGE:-urlshort:local}
+    ports: ["3000:3000"]
+    environment:
+      DATABASE_URL: postgres://app:app@db:5432/urlshort
+    depends_on: [db]
+    restart: unless-stopped
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: urlshort
+    volumes: [pgdata:/var/lib/postgresql/data]
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:latest
+    ports: ["9090:9090"]
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    restart: unless-stopped
+  grafana:
+    image: grafana/grafana:latest
+    ports: ["3001:3000"]
+    volumes: ["./monitoring/grafana/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro"]
+    restart: unless-stopped
+volumes:
+  pgdata:

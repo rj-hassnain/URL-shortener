@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>LinkSnap</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px}
+input{width:70%;padding:8px}button{padding:8px 14px}
+table{width:100%;border-collapse:collapse;margin-top:20px}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left}
+</style></head><body>
+<h1>LinkSnap</h1>
+<input id="url" placeholder="https://example.com/very/long/link"> <button id="shorten">Shorten</button>
+<p id="result"></p>
+<table><thead><tr><th>Code</th><th>URL</th><th>Clicks</th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+async function load(){
+  const r = await fetch('/api/links'); const d = await r.json();
+  document.getElementById('rows').innerHTML = d.map(l=>`<tr><td><a href="/${l.code}" target="_blank">${l.code}</a></td><td>${l.url}</td><td>${l.clicks}</td></tr>`).join('');
+}
+document.getElementById('shorten').onclick = async () => {
+  const r = await fetch('/api/links',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:document.getElementById('url').value})});
+  const d = await r.json();
+  document.getElementById('result').textContent = r.ok ? 'Short link: ' + d.short : 'Error: ' + d.error;
+  load();
+};
+load();
+</script></body></html>

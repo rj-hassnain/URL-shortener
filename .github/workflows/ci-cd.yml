@@ -1,0 +1,72 @@
+name: CI/CD
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  build-test-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      # ---- DevSecOps: code quality (SonarQube) ----
+      - name: SonarQube scan
+        if: ${{ vars.SONAR_ENABLED == 'true' }}
+        uses: SonarSource/sonarqube-scan-action@v5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+
+      # ---- Build ----
+      - name: Build image
+        run: docker build -t urlshort:ci .
+
+      # ---- DevSecOps: image vulnerability scan (Trivy) ----
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: urlshort:ci
+          severity: CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+
+      # ---- Testing (Playwright) ----
+      - name: Start app + db
+        run: |
+          APP_IMAGE=urlshort:ci docker compose up -d app db
+          for i in $(seq 1 30); do curl -sf localhost:3000/health && break; sleep 2; done
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose logs
+
+  deploy:
+    needs: build-test-scan
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USER }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Push image
+        run: |
+          IMAGE=${{ secrets.DOCKERHUB_USER }}/urlshort
+          docker build -t $IMAGE:latest .
+          docker push $IMAGE:latest
+      - name: Deploy to EC2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ubuntu
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            cd /opt/urlshort
+            sudo docker compose pull app
+            sudo docker compose up -d
